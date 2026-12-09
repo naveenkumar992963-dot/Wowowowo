@@ -27,7 +27,7 @@
   <div class="level"><div class="metric-label">Target 1 / 2</div><div class="metric-value positive" style="font-size:19px" id="targets12">—</div><div class="small" id="target3">Target 3: —</div></div>
   <div class="level"><div class="metric-label">Setup score</div><div class="metric-value" style="font-size:19px" id="setupScore">—</div><div class="small" id="setupMetrics">EMA / RSI / depth</div></div>
  </div>
-  <div class="warning" style="margin-top:12px">Entry is a conditional research setup, not an instruction to trade. Wait for the stated candle-close trigger. If the signal says NO TRADE, do not force an entry. This rule set has not been validated by historical backtesting or paper trading.</div>
+ <div class="warning" style="margin-top:12px">Entry is a conditional research setup, not an instruction to trade. Wait for the stated candle-close trigger. If the signal says NO TRADE, do not force an entry. This rule set has not been validated by historical backtesting or paper trading.</div>
 </section>
 <section class="grid main-grid">
 <div class="card"><div class="card-head"><h3>BTC Spot Price · Recent candles</h3><span class="tag" id="chartlabel">BTCUSDT</span></div><div class="chartbox"><canvas id="priceChart"></canvas></div><div class="chart-legend"><span><i class="swatch" style="background:#54d7e8"></i>Close</span><span><i class="swatch" style="background:#35d49a"></i>Up candle</span><span><i class="swatch" style="background:#ff687b"></i>Down candle</span></div></div>
@@ -47,36 +47,59 @@
 <script>
 const $=id=>document.getElementById(id), fmt=(n,d=2)=>Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}), money=n=>'$'+fmt(n,2), compact=n=>n>=1e9?'$'+(n/1e9).toFixed(2)+'B':n>=1e6?'$'+(n/1e6).toFixed(2)+'M':money(n);
 let candles=[],lastPrice=null,refreshing=false;
-const urls={binanceSpot:'https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT',binanceKlines:'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=80',premium:'https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT',funding:'https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=1',book:'https://api.binance.com/api/v3/depth?symbol=BTCUSDT&limit=100',bybitSpot:'https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT',bybitLinear:'https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT'};
+ const urls={binanceSpot:'https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT',binanceKlines:'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=80',premium:'https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT',funding:'https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=1',book:'https://api.binance.com/api/v3/depth?symbol=BTCUSDT&limit=100',bybitSpot:'https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT',bybitLinear:'https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT'};
 async function get(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 function draw(){const c=$('priceChart'),ctx=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight,dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);if(!candles.length){ctx.fillStyle='#8b9bb1';ctx.fillText('Candle data unavailable',12,25);return}const vals=candles.flatMap(x=>[x.h,x.l]),min=Math.min(...vals),max=Math.max(...vals),pad=(max-min)*.12||1,lo=min-pad,hi=max+pad,xstep=w/candles.length,y=v=>h-((v-lo)/(hi-lo))*h;ctx.strokeStyle='#1d2b40';ctx.lineWidth=1;for(let i=0;i<5;i++){let yy=i*h/4;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w,yy);ctx.stroke()}const bw=Math.max(2,xstep*.58);candles.forEach((k,i)=>{let x=i*xstep+xstep/2,up=k.c>=k.o;ctx.strokeStyle=up?'#35d49a':'#ff687b';ctx.fillStyle=up?'#35d49a':'#ff687b';ctx.beginPath();ctx.moveTo(x,y(k.h));ctx.lineTo(x,y(k.l));ctx.stroke();let top=Math.min(y(k.o),y(k.c)),bh=Math.max(1,Math.abs(y(k.o)-y(k.c)));ctx.fillRect(x-bw/2,top,bw,bh)});ctx.fillStyle='#8b9bb1';ctx.font='10px system-ui';ctx.fillText(money(hi),5,12);ctx.fillText(money(lo),5,h-4)}
 function item(title,value,pct,color,detail){return `<div class="level"><div class="leveltop"><span>${title}</span><b style="color:${color}">${value}</b></div><div class="bar"><i style="width:${Math.max(2,Math.min(100,pct))}%;background:${color}"></i></div><div class="small" style="margin-top:6px">${detail}</div></div>`}
 function ema(values,period){if(values.length<period)return null;const k=2/(period+1);let v=values.slice(0,period).reduce((a,b)=>a+b,0)/period;for(let i=period;i<values.length;i++)v=values[i]*k+v*(1-k);return v}
 function rsi(values,period=14){if(values.length<=period)return null;let gains=0,losses=0;for(let i=values.length-period;i<values.length;i++){const d=values[i]-values[i-1];if(d>0)gains+=d;else losses-=d}if(losses===0)return 100;const rs=(gains/period)/(losses/period||1e-12);return 100-100/(1+rs)}
 function calcAtr(rows,period=14){if(rows.length<period+1)return null;const tr=[];for(let i=1;i<rows.length;i++){const h=+rows[i][2],l=+rows[i][3],pc=+rows[i-1][4];tr.push(Math.max(h-l,Math.abs(h-pc),Math.abs(l-pc)))}return tr.slice(-period).reduce((a,b)=>a+b,0)/Math.min(period,tr.length)}
-function updateSignal(rows,depth,fundingRate,spot){const status=$('signalStatus');if(!rows||rows.length<30||!spot||depth===null){status.textContent='NO TRADE · Insufficient data';$('signalReason').textContent='Candles, live spot price and order-book depth are all required. Missing data is never treated as zero.';['entryZone','stopLoss','targets12','target3','setupScore'].forEach(id=>$(id).textContent='—');return}
- const closes=rows.map(x=>+x[4]),e9=ema(closes,9),e21=ema(closes,21),rv=rsi(closes),atr=calcAtr(rows),last=closes.at(-1),prev=closes.at(-2),mom=(last-prev)/prev*100;
- if(!e9||!e21||rv===null||!atr){status.textContent='NO TRADE · Indicators unavailable';return}
- let bull=0,bear=0;const parts=[];
- if(e9>e21){bull+=25;parts.push('EMA bullish')}else{bear+=25;parts.push('EMA bearish')}
- if(last>e21){bull+=15}else{bear+=15}
- if(rv>=52&&rv<=72){bull+=15}else if(rv<=48&&rv>=28){bear+=15}
- if(depth>=0.08){bull+=20}else if(depth<=-0.08){bear+=20}
- if(mom>0){bull+=10}else if(mom<0){bear+=10}
- if(fundingRate!==null){if(fundingRate<0.03)bull+=5;if(fundingRate>-0.03)bear+=5}
- // Candle direction contributes only a small confirmation weight.
- if(last>prev)bull+=10;else if(last<prev)bear+=10;
- const buy=bull>=65&&bull>bear+10,sell=bear>=65&&bear>bull+10,score=Math.max(bull,bear),dir=buy?'BUY':sell?'SELL':'NO TRADE';
- status.textContent=dir==='NO TRADE'?'NO TRADE · Wait for confluence':`${dir} · ${score>=75?'STRONG':'MODERATE'} SETUP`;
+function updateSignal(rows,depth,fundingRate,spot){
+ const status=$('signalStatus');
+ if(!rows||rows.length<30||!spot){
+  status.textContent='NO TRADE · Insufficient closed-candle data';
+  $('signalReason').textContent='Need at least 30 completed candles. Order-book snapshots and funding are context only, not used to flip the signal.';
+  ['entryZone','stopLoss','targets12','target3','setupScore'].forEach(id=>$(id).textContent='—');
+  return;
+ }
+ // Use completed candles only; the newest Binance kline is still forming.
+ const closes=rows.map(x=>+x[4]),e9=ema(closes,9),e21=ema(closes,21),rv=rsi(closes),atr=calcAtr(rows);
+ const last=closes.at(-1),prev=closes.at(-2),prev2=closes.at(-3);
+ if(!e9||!e21||rv===null||!atr||!Number.isFinite(atr)||atr<=0){
+  status.textContent='NO TRADE · Indicators unavailable';
+  $('signalReason').textContent='Indicator data is incomplete. Wait for the next completed candle.';
+  ['entryZone','stopLoss','targets12','target3','setupScore'].forEach(id=>$(id).textContent='—');
+  return;
+ }
+ const upTrend=e9>e21&&last>e9,downTrend=e9<e21&&last<e9;
+ const rising=last>prev&&prev>prev2,falling=last<prev&&prev<prev2;
+ const bullishRsi=rv>=52&&rv<=68,bearishRsi=rv<=48&&rv>=32;
+ let bull=0,bear=0;
+ if(e9>e21)bull+=30;else if(e9<e21)bear+=30;
+ if(last>e9)bull+=25;else if(last<e9)bear+=25;
+ if(bullishRsi)bull+=20;else if(bearishRsi)bear+=20;
+ if(rising)bull+=25;else if(falling)bear+=25;
+ const buy=upTrend&&rising&&bullishRsi&&bull>=75;
+ const sell=downTrend&&falling&&bearishRsi&&bear>=75;
+ const score=Math.max(bull,bear),dir=buy?'BUY':sell?'SELL':'NO TRADE';
+ status.textContent=dir==='NO TRADE'?'NO TRADE · Wait for candle confirmation':`${dir} · ${score>=85?'STRONG':'MODERATE'} SETUP`;
  status.style.color=buy?'var(--green)':sell?'var(--red)':'var(--amber)';
-if(dir==='NO TRADE'){$('entryZone').textContent='—';$('entryTrigger').textContent='No entry';$('stopLoss').textContent='—';$('targets12').textContent='—';$('target3').textContent='Target 3: —';return}
- const entry=last,dist=Math.max(atr*1.5,entry*0.001);const sign=buy?1:-1,sl=entry-sign*dist,t1=entry+sign*dist,t2=entry+sign*dist*2,t3=entry+sign*dist*3,zone=atr*.15;
- $('entryZone').textContent=`${money(entry-zone)} – ${money(entry+zone)}`;$('entryTrigger').textContent=buy?'Buy only after candle-close confirmation':'Sell only after candle-close confirmation';$('stopLoss').textContent=money(sl);$('targets12').textContent=`${money(t1)} / ${money(t2)}`;$('target3').textContent=`Target 3: ${money(t3)} · 3R`;
+ $('setupScore').textContent=score+'/100';
+ $('setupMetrics').textContent=`EMA9/21 · RSI ${fmt(rv,1)} · 2-candle momentum`;
+ $('signalReason').textContent=`Completed candles only. EMA9 ${fmt(e9,2)}, EMA21 ${fmt(e21,2)}, RSI(14) ${fmt(rv,1)}. Order-book depth and funding are context panels, not directional triggers. Signal changes only after a new selected-timeframe candle closes.`;
+ if(dir==='NO TRADE'){
+  $('entryZone').textContent='—';$('entryTrigger').textContent='No entry';$('stopLoss').textContent='—';$('targets12').textContent='—';$('target3').textContent='Target 3: —';
+  return;
+ }
+ const entry=last,dist=Math.max(atr*1.5,entry*0.001),sign=buy?1:-1,sl=entry-sign*dist,t1=entry+sign*dist,t2=entry+sign*dist*2,t3=entry+sign*dist*3,zone=atr*.10;
+ $('entryZone').textContent=`${money(entry-zone)} – ${money(entry+zone)}`;
+ $('entryTrigger').textContent='Reference from last completed candle; verify current price before paper entry';
+ $('stopLoss').textContent=money(sl);$('targets12').textContent=`${money(t1)} / ${money(t2)}`;$('target3').textContent=`Target 3: ${money(t3)} · 3R`;
 }
 async function load(){if(refreshing)return;refreshing=true;$('connection').textContent='Updating…';try{const results=await Promise.allSettled([get(urls.binanceSpot),get(urls.binanceKlines),get(urls.premium),get(urls.funding),get(urls.book),get(urls.bybitSpot),get(urls.bybitLinear)]);const [s,k,p,f,b,bs,bl]=results;let ok=0;function good(x){if(x.status==='fulfilled'){ok++;return x.value}return null}const spot=good(s),kl=good(k),prem=good(p),fund=good(f),book=good(b),byS=good(bs),byP=good(bl);if(spot){lastPrice=+spot.lastPrice;$('price').textContent=money(lastPrice);const ch=+spot.priceChangePercent;$('change').innerHTML=`<span class="${ch>=0?'positive':'negative'}">${ch>=0?'+':''}${fmt(ch,2)}%</span> 24h · ${money(+spot.priceChange)}`;$('volume').textContent=compact(+spot.quoteVolume)}if(kl){candles=kl.map(x=>({o:+x[1],h:+x[2],l:+x[3],c:+x[4]}));draw()}if(prem){const mp=+prem.markPrice,idx=+prem.indexPrice,basis=(mp/idx-1)*100;$('mark').textContent=money(mp);$('markdiff').innerHTML=`Index ${money(idx)} · Basis <span class="${basis>=0?'positive':'negative'}">${basis>=0?'+':''}${fmt(basis,4)}%</span>`}if(fund?.length){const rate=+fund[0].fundingRate*100;$('funding').textContent=fmt(rate,5)+'%';$('funding').className='metric-value '+(rate>=0?'positive':'negative');$('fundtime').textContent='Funding timestamp '+new Date(+fund[0].fundingTime).toLocaleString()}let bRatio=null;if(book){const bid=book.bids.slice(0,20).reduce((a,x)=>a+(+x[0])*(+x[1]),0),ask=book.asks.slice(0,20).reduce((a,x)=>a+(+x[0])*(+x[1]),0);bRatio=(bid-ask)/(bid+ask||1)}const bySpot=byS?.result?.list?.[0],byLinear=byP?.result?.list?.[0],bsPrice=bySpot?+bySpot.lastPrice:null,bpPrice=byLinear?+byLinear.lastPrice:null;const pprice=prem?+prem.markPrice:null;let html=`<tr><td>Binance Spot</td><td>${spot?money(+spot.lastPrice):'—'}</td><td>Reference</td></tr><tr><td>Binance Perpetual</td><td>${pprice?money(pprice):'—'}</td><td>${spot&&pprice?fmt((pprice/+spot.lastPrice-1)*100,4)+'%':'—'}</td></tr><tr><td>Bybit Spot</td><td>${bsPrice?money(bsPrice):'—'}</td><td>${spot&&bsPrice?fmt((bsPrice/+spot.lastPrice-1)*100,4)+'%':'—'}</td></tr><tr><td>Bybit Perpetual</td><td>${bpPrice?money(bpPrice):'—'}</td><td>${spot&&bpPrice?fmt((bpPrice/+spot.lastPrice-1)*100,4)+'%':'—'}</td></tr>`;$('markets').innerHTML=html;
 const tr=spot?+spot.priceChangePercent:0, fundingRate=fund?.length?+fund[0].fundingRate*100:null, spread=spot&&pprice?(pprice/+spot.lastPrice-1)*100:null;let watch='';if(spread!==null)watch+=item('Spot–perpetual basis',fmt(spread,4)+'%',Math.abs(spread)*1000,Math.abs(spread)>.08?'#f7bd4d':'#54d7e8','Premium/discount snapshot; not an arbitrage signal.');if(bRatio!==null)watch+=item('Top-20 depth imbalance',(bRatio*100).toFixed(1)+'%',Math.abs(bRatio)*100,Math.abs(bRatio)>.25?'#f7bd4d':'#54d7e8','(Bid notional − Ask notional) / total notional.');if(fundingRate!==null)watch+=item('Funding pressure',fmt(fundingRate,5)+'%',Math.min(100,Math.abs(fundingRate)*10000),Math.abs(fundingRate)>.03?'#f7bd4d':'#54d7e8','One funding observation; not a forecast.');$('watchlist').innerHTML=watch||'<div class="loader">Insufficient live data to build watchlist.</div>';
 let v=[];if(bRatio!==null)v.push(item('Order-book pressure',bRatio>0?'Bid depth heavier':'Ask depth heavier',Math.abs(bRatio)*100,'#65aaff','Top 20 levels by quote notional.'));if(kl?.length){const closes=kl.map(x=>+x[4]),returns=[];for(let i=1;i<closes.length;i++)returns.push(Math.log(closes[i]/closes[i-1]));const mean=returns.reduce((a,x)=>a+x,0)/returns.length,sd=Math.sqrt(returns.reduce((a,x)=>a+(x-mean)**2,0)/returns.length);v.push(item('5m realized volatility',fmt(sd*100,4)+'%',Math.min(100,sd*10000),'#54d7e8','Standard deviation of recent log returns; descriptive only.'))}if(spot)v.push(item('24h price momentum',(tr>=0?'+':'')+fmt(tr,2)+'%',Math.min(100,Math.abs(tr)*5),tr>=0?'#35d49a':'#ff687b','Ticker-reported 24h percentage change.'));$('diagnostics').innerHTML=v.join('')||'<div class="loader">Insufficient data.</div>';
-updateSignal(kl?.length?kl:null,bRatio,fundingRate,spot);
+updateSignal(kl?.length?kl.slice(0,-1):null,bRatio,fundingRate,spot);
 if(lastPrice){$('targetDistance').textContent=money(5000);$('targetText').textContent=`Upper reference: ${money(lastPrice+5000)} · Lower reference: ${money(lastPrice-5000)}`;$('targetBar').style.width='100%'}$('sources').innerHTML=[['Binance Spot',!!spot],['Binance Futures',!!prem&&!!fund],['Bybit',!!byS&&!!byP]].map(([n,y])=>`<div class="level"><div class="leveltop"><span>${n}</span><b class="${y?'positive':'negative'}">${y?'Connected':'Unavailable'}</b></div></div>`).join('');$('connection').textContent=`${ok}/7 public endpoints responding · Updated ${new Date().toLocaleTimeString()}`;$('dot').style.background=ok>=4?'#35d49a':'#f7bd4d';$('dot').style.boxShadow=ok>=4?'0 0 12px #35d49a88':'0 0 12px #f7bd4d88';}catch(e){$('connection').textContent='Partial data / network issue';$('dot').style.background='#ff687b'}finally{refreshing=false}}
 $('refresh').addEventListener('click',load);$('interval').addEventListener('change',e=>{urls.binanceKlines=`https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${e.target.value}&limit=80`;$('chartlabel').textContent='BTCUSDT · '+e.target.value;load()});window.addEventListener('resize',draw);load();setInterval(load,15000);
 </script>
